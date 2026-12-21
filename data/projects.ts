@@ -63,12 +63,12 @@ export const projects: Project[] = [
 		id: "claude-code-toolkit",
 		title: "claude-code-toolkit",
 		description:
-			"An opinionated engineering workflow for Claude Code. It takes work from idea to merged pull request through human-approved specs, plans and a ticket graph, with hooks that enforce the rules.",
+			"A small set of Claude Code skills I use across my projects, packaged as a plugin.",
 		icon: Workflow,
 		url: "https://github.com/AdamAkhlaq/claude-code-toolkit",
 		year: "2026",
-		stack: ["Python (no deps)", "Claude Code plugin", "evals"],
-		highlights: ["18 skills", "4 agents", "7 hooks"],
+		stack: ["Claude Code plugin", "Markdown"],
+		highlights: ["MIT licensed"],
 	},
 	{
 		id: "clone-anywhere-for-github",
