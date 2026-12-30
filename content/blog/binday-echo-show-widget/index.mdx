@@ -6,7 +6,7 @@ summary:
   - "binday is a private Alexa skill and an Echo Show widget that shows my next bin collection. It's one Python function on AWS Lambda, started by a daily timer and by Alexa."
   - "The function sends the widget a date, never the word \"tomorrow\". The Echo does the counting, so the widget stays right when everything else is down."
   - "Alexa gives a skill 8 seconds to answer. binday allows itself 5, and falls back to the dates it saved earlier if the council's website is slow."
-  - "A day or so after I built it, the council's website started refusing the lookup. If you depend on an unofficial API, plan for the day it breaks."
+  - "A day or so after I built it, the council's website started refusing my lookups, and over Christmas it gave a date that was wrong. binday now keeps its own copy of the dates and checks them against the council's calendar."
   - "Opus 5.6 wrote nearly all the code. I built the first version on my laptop, then ran several cloud sessions in parallel and didn't have to leave the laptop on."
 faq:
   - q: "Can I use binday for my own council?"
@@ -55,19 +55,21 @@ export { EchoShowArt as Illustration } from "./echo-show-art";
 
 ## Where this started
 
-My council publishes bin collection dates, but only behind a form on its website. I have an Echo Show 8 that's on all day anyway, so that seemed like a better place for the answer.
+To find out which bins were being collected each week, I had to log in to my council's website and look it up. It only takes a minute, but I found it tedious, and I was doing it every week.
 
-I also wanted a small, real project to try Claude Opus 5.6 on over the holidays. So I built binday: a widget on the Echo Show's home screen that shows when the next collection is and which bins to put out.
+I wanted a simple way to always know, using something I already use every day. For me that's Alexa. I have an Echo Show 8 that's on all day, so the answer might as well be on its screen.
 
-It started on 21 December as a script that printed the next collection in my terminal. By the end of that evening it was an Alexa skill, a widget and a function on AWS Lambda. Eight days and 28 commits later, it has survived one change to the council's website and one Christmas.
+I'd also been looking for a project to try Claude Opus 5.6 on over the Christmas break, so the two went together. The result is binday, a widget on the Echo Show's home screen that shows when the next collection is and which bins to put out.
 
-This post has two halves: how binday works, and what it was like to build it with Opus 5.6, including trying out cloud sessions.
+It started on 21 December as a script that printed the next collection in my terminal. By the end of that evening it had turned into an Alexa skill, a widget and a function on AWS Lambda, and I've kept coming back to it since.
+
+I'll go through how it works first, then what it was like building it with Opus 5.6 and cloud sessions.
 
 ## What binday does
 
-- **At a glance:** the widget shows the next collection with a picture of each bin. It turns yellow the day before and stays up until the end of collection day.
-- **By voice:** "Alexa, open bin day" gets a spoken answer and a full-screen view of that collection.
-- **One bin at a time:** "Alexa, ask bin day when the red bin goes out" answers for that bin only.
+The widget sits on the Echo Show's home screen and shows the next collection, with a picture of each bin. The day before, it turns yellow, and it stays that way until the end of collection day.
+
+I can also just ask. "Alexa, open bin day" reads out the next collection and shows it full screen. "Alexa, ask bin day when the red bin goes out" answers for that one bin.
 
 <PhotoFigure
 	image={widget}
@@ -115,13 +117,13 @@ Events:
 
 The timer fires three times a day, but the council is only asked once. The two later runs only ask again if the first one failed, if a bin's next date wasn't published yet, or if it's collection day and the dates after it aren't saved.
 
-There's no API Gateway, no database and no public web address. Only my own skill and the timer can start the function, and it checks the skill ID on every Alexa request. The only thing Lambda has to install is `tzdata`. The HTTP calls use Python's standard library.
+There's no database and nothing public-facing. Only my own skill and the timer can start the function, and it checks the skill ID on every Alexa request. The only package Lambda has to install is `tzdata`, because the HTTP calls use Python's standard library.
 
 ## The widget does its own counting
 
 An Alexa widget has three parts: a document that says how it looks, a package that ties it to your skill, and a data store on the device that the document reads from.<Cite n={1} /> My function never talks to the Echo. It sends an update to Alexa's Data Store API, and Alexa delivers it.<Cite n={2} />
 
-The first design decision was what to send. It would have been easy to send "Tomorrow" and let the widget print it. But then the widget would only be right for as long as my function kept running. So the function sends a date, as a count of days since 1970:
+The first thing to decide was what to send. The easy option was to send the word "Tomorrow" and have the widget print it, but then the widget would be wrong the moment my function missed a run. So the function sends the date, as a count of days since 1970:
 
 ```json filename="What the widget is sent"
 {
@@ -138,17 +140,19 @@ The first design decision was what to send. It would have been easy to send "Tom
 }
 ```
 
-The widget works out today's number from the Echo's own clock and compares the two. "Today", "Tomorrow" and "In 4 days" all come from that. If the internet, AWS or the council's website is down, the countdown carries on and the widget still turns yellow on the right day.
+The widget works out today's number from the Echo's own clock and compares the two. That's where "Today", "Tomorrow" and "In 4 days" come from. If the council's website or AWS is down for a few days, the countdown carries on and the widget still turns yellow on the right day.
 
-One small detail I liked: when an Echo is offline, Alexa can keep trying to deliver an update until a time you choose.<Cite n={2} /> binday sets that to 7 hours, just short of the 8 hours between runs, so an old update can never arrive after a newer one.
+There's a small detail here that I liked. When an Echo is offline, Alexa can keep trying to deliver an update until a time you choose.<Cite n={2} /> binday sets that to 7 hours, just short of the 8 hours between runs, so an old update can never arrive after a newer one.
 
 ## Never show half an answer
 
-The council's lookup only gives each bin's last and next dates. That makes it easy to be wrong in a way that looks right.
+The council's lookup only gives two dates for each bin, its last collection and its next one. That becomes a problem when the saved dates get old.
 
-Say the saved dates are a week old and the blue bin's next date has passed. I can still see that the green and black bins go out on Monday. What I can't see is whether the blue bin goes with them. A widget showing two bins would look fine and be wrong.
+Say the dates are a week old and the blue bin's next date has passed. I can still see that the green and black bins go out on Monday, but I can't tell whether the blue bin goes with them. The widget would happily show two bins, and I'd miss the third.
 
-So binday has one rule: if a bin's latest date has passed, the next collection is unknown, and the widget says it's waiting for new dates. One function, `known_collection`, decides this for the widget, the voice answer and the terminal, so they can't disagree. A bin that had already gone more than two weeks without a collection, like a garden bin over winter, is treated as suspended and left out.
+So if a bin's latest date has passed, binday treats the next collection as unknown, and the widget says it's waiting for new dates. I'd rather see that than a guess. One function, `known_collection`, makes that call for the widget, the voice answer and the terminal, so they can't disagree.
+
+The exception is a bin that had already gone more than two weeks without a collection, like a garden bin over winter. That one is treated as suspended and left out.
 
 ## Alexa gives you 8 seconds
 
@@ -177,13 +181,13 @@ def finish(self, work: Callable[[], None], needs: float) -> None:
     work()
 ```
 
-Slow work runs in a thread, and if it's late the function stops waiting and answers from what it has. The catch is what happens to that thread. Lambda freezes everything once the reply is sent, and whatever was left running can carry on during a later request, possibly hours later.<Cite n={4} />
+Slow work runs in a thread, and if it's late the function stops waiting and answers from what it already has. The awkward part is the thread that gets left behind. Lambda freezes everything once the reply is sent, and whatever was still running can carry on during a later request, possibly hours later.<Cite n={4} />
 
-That's why there are two methods. Reads go through `wait_for` and can be left behind, because a late read changes nothing. Saves and widget updates go through `finish`: they either complete before the reply or never start. Otherwise an old update could land on the widget hours later and replace a newer one.
+So there are two methods. Reads go through `wait_for` and can be left behind, because a late read doesn't change anything. Saves and widget updates go through `finish`, which only starts them if there's enough time to complete. Without that, an old update could land on the widget hours later and replace a newer one.
 
 ## Deploying code can't change permissions
 
-This one was about how much I trust a deploy. Every role and policy lives in its own CloudFormation stack, `access.yaml`, which only my admin sign-in can deploy. Everyday deploys use a limited role that can update this one app and nothing else.
+I didn't want a routine deploy to be able to change what the app is allowed to do. So every role and policy lives in its own CloudFormation stack, `access.yaml`, which only my admin sign-in can deploy. Everyday deploys use a limited role that can update this one app and nothing else.
 
 That role can hand the function its permissions, but it can't write new ones:
 
@@ -208,33 +212,31 @@ That role can hand the function its permissions, but it can't write new ones:
 
 The function's own role is just as narrow. It can read its settings, update its saved dates and write its own logs.
 
-It might look like overkill for a bin widget. But when an AI is writing the code, I like knowing that a code change can't quietly widen what the app is allowed to do. Day to day it's one command, `binday deploy`.
+It's probably overkill for a bin widget. But with an AI writing most of the code, I like knowing that a code change can't quietly give the app more access. Day to day I don't notice it, because deploying is still one command, `binday deploy`.
 
 ## Then the council's website changed
 
-The most painful part had nothing to do with AWS or Alexa.
+The part that gave me the most grief wasn't AWS or Alexa. It was the council's website.
 
-The lookup isn't an official API. binday makes the same requests the council's own form makes. Around 23 December, a day or so after I'd finished the first version, the form started refusing any lookup that didn't carry a token. Every request came back as a 403.
+The lookup isn't an official API. binday just makes the same requests the council's own form makes. Around 23 December, a day or so after I'd finished the first version, the form started refusing any lookup that didn't carry a token, and every request came back as a 403.
 
-The fix was to do what a browser does: open the form's page first, take the ticket that's in it, swap that for a token and send the token with the lookup. It works again, but nothing stops it changing next month.
+To fix it, binday now does what a browser does. It opens the form's page, takes a ticket out of it, swaps that for a token and sends the token with the lookup. That works again, for now.
 
-Christmas caused a second problem. Collections move over the holidays, and the website kept giving one collection's usual date after the council had moved it. binday would have said 31 December for a collection that had moved to 4 January.
+Then Christmas caused a second problem. Collections move over the holidays, and the website kept giving one collection's usual date after the council had moved it. binday would have told me 31 December for a collection that had moved to 4 January.
 
-My council also publishes a calendar for the year, so I can now copy that into `.env`. binday uses the calendar's date when the two agree, and falls back to the calendar when the website is down. A few rules keep it honest: it has to match the last dates the website gave, a calendar with a bin missing is refused, and it isn't used past its last date.
+My council also publishes a calendar for the year, so I can now copy that into `.env`. When the calendar and the website agree, binday uses the calendar's date, and it falls back to the calendar when the website is down. It only trusts the calendar if it matches the last dates the website gave and has every bin in it, and it stops using it after the calendar's last date.
 
-If you depend on something unofficial, the outage handling isn't a nice-to-have. Mine was needed within the first week.
+So within about a week, the one thing binday depends on had broken once and been wrong once. That's what I get for building on something that was never meant to be an API.
 
 ## Building it with Opus 5.6
 
-I should be clear about who did what. Opus 5.6 wrote nearly all of the code. My part was direction: deciding what binday should do, making the design decisions above, reviewing the changes and testing on the real Echo Show.
+Opus 5.6 wrote nearly all of the code. I decided what binday should do, made the design decisions above, reviewed what came back and tested it on the real Echo Show.
 
-What stood out was how long it could work without me. I'd describe what I wanted, it would work for a long stretch, and it would come back with a finished change, tests included, that needed very little steering.
+The thing I noticed most was how long it could keep going by itself. I'd describe what I wanted and leave it, and it would come back with the change finished and the tests written, without me having to steer much.
 
-I don't think that's only the model. The repo is set up so Claude can check its own work without me:
+Some of that is down to how the repo is set up, I think. Claude can check its own work without needing me or my Echo. There are 209 tests and none of them touch AWS, the council or a real device, because they run against made-up council responses. CI runs lint, formatting, types, a CloudFormation check and the tests on every pull request.
 
-- **No test touches the outside world.** There are 209 tests, and none of them needs AWS, the council or an Echo. They use made-up council responses and fake everything else.
-- **CI runs everything.** Lint, formatting, types, a CloudFormation check and the tests run on every pull request.
-- **The rules are written down.** The project's `CLAUDE.md` has a short list of the rules that are easy to break, which is the Never list from [my post on `CLAUDE.md`](/blog/claude-md-best-practices). Here it is, trimmed:
+The project also has a `CLAUDE.md` with a short list of rules that are easy to break. It's the same idea as the Never list in [my post on `CLAUDE.md`](/blog/claude-md-best-practices). Here's a trimmed version:
 
 ```md filename="./CLAUDE.md"
 ## Rules that are easy to break
@@ -246,7 +248,7 @@ I don't think that's only the model. The repo is set up so Claude can check its 
 - **Keep personal details out of Git.** The repository is public.
 ```
 
-Most of the design decisions in this post are lines in that file. Once a rule is written down, every new session starts out knowing it.
+Most of the design decisions I've described are in that list, so every new session already knows them.
 
 ## Cloud sessions
 
@@ -254,22 +256,20 @@ I built the first version, on 21 and 22 December, the way I normally work: Claud
 
 A cloud session is Claude Code running on Anthropic's infrastructure and not on my machine. It clones the repo from GitHub, does the work there and pushes a branch. The session keeps running after you close your laptop.<Cite n={5} />
 
-That last part was a great bonus. A long task used to mean leaving the laptop open and awake. Now I can start one and walk away.
+That turned out to be a great bonus. Normally a long task means leaving my laptop open and running. With these I could start something and shut the lid.
 
-Each session also has its own copy of the repo, so I ran several at once. The git log for 28 December has 14 commits, from CI and a one-command deploy to the calendar fallback and the time limit. I wouldn't have got through that in a day doing one thing at a time.
+Each session gets its own copy of the repo, so I also ran several at once. The git log for 28 December has 14 commits, covering CI, a one-command deploy, the calendar fallback and the time limit. I wouldn't have got through that in a day doing one thing at a time.
 
-Two limits are worth knowing about:
+They can't do everything, though. A cloud session can't see my Echo Show. The tests cover the logic, but the last check is always me looking at the real device. There's a command for that, `binday sample tomorrow green red black`, which puts made-up bins on the real widget so I can see how a day will look.
 
-- **A cloud session can't see my Echo Show.** The tests can prove the logic, but the last check is always me looking at the real device. A `binday sample tomorrow green red black` command puts made-up bins on the real widget, which makes that check quick.
-- **It only reaches the hosts its environment allows.** One session researched whether other councils could use binday. It couldn't open any council's website, and its write-up says so, marking every claim it couldn't check.
+A session can also only reach the websites its environment allows. One of mine researched whether other councils could use binday, and it couldn't open any council's website. To be fair to it, the write-up says so, and marks every claim it wasn't able to check.
 
 ## What I learnt
 
-- **Send data, not words.** A widget that does its own counting stays right when everything behind it is down.
-- **Don't show half an answer.** If the data can't give a whole answer, say it's unknown.
-- **Know your time limit.** Alexa waits 8 seconds. Decide what gets dropped when you run out, and never leave a write running.
-- **Keep permissions out of the deploy.** A separate stack means a code change can't widen access.
-- **Expect an unofficial API to break.** Mine did within days. Save what you know, and have a second source.
-- **Make the work checkable.** Tests that don't need the real world are what let Opus 5.6 work for long stretches alone, and what let cloud sessions run in parallel.
+The hard part of this project turned out to be the council's website. It broke once and was wrong once in the first week, and most of what I've described exists to cope with that. The widget counts the days by itself, binday won't show a collection it isn't sure about, and the calendar is there as a second opinion.
+
+On the AI side, I came away thinking the setup matters about as much as the model. Opus 5.6 could work for a long time without me because the tests don't need AWS, an Echo or the council's website, and because the rules are written down in `CLAUDE.md`. That's also what made it practical to run a few cloud sessions side by side.
+
+And I no longer log in to the council's website to find out which bins go out. I look at the Echo Show, or I ask.
 
 binday is [on GitHub](https://github.com/AdamAkhlaq/binday), with the full system design and a setup guide.

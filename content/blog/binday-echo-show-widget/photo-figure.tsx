@@ -21,7 +21,7 @@ export function PhotoFigure({
 					alt={alt}
 					sizes="(min-width: 768px) 680px, 100vw"
 					placeholder="blur"
-					className="h-auto w-full rounded-2xl border"
+					className="h-auto w-full rounded-2xl"
 				/>
 			) : (
 				<div className="flex aspect-[3/2] items-center justify-center rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground">
