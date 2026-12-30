@@ -87,8 +87,13 @@ async function fromGitHub(file: string): Promise<Change[]> {
 		}));
 }
 
-/** "feat(blog): add a Never list" reads as "Add a Never list". */
+/**
+ * "feat(blog): add a Never list (#12)" reads as "Add a Never list". The number
+ * is the one GitHub appends when a pull request is squashed.
+ */
 function readable(subject: string) {
-	const message = subject.replace(/^\w+(\([^)]*\))?!?:\s*/, "");
+	const message = subject
+		.replace(/^\w+(\([^)]*\))?!?:\s*/, "")
+		.replace(/\s*\(#\d+\)$/, "");
 	return message.charAt(0).toUpperCase() + message.slice(1);
 }
