@@ -9,6 +9,7 @@ import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 import diff from "shiki/langs/diff.mjs";
 import json from "shiki/langs/json.mjs";
 import markdown from "shiki/langs/markdown.mjs";
+import python from "shiki/langs/python.mjs";
 import shellscript from "shiki/langs/shellscript.mjs";
 import tsx from "shiki/langs/tsx.mjs";
 import typescript from "shiki/langs/typescript.mjs";
@@ -73,6 +74,7 @@ const grammars = [
 	tsx,
 	yaml,
 	diff,
+	python,
 ].flat();
 const langs = new Set(grammars.flatMap((g) => [g.name, ...(g.aliases ?? [])]));
 
