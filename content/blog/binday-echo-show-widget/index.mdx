@@ -55,6 +55,7 @@ furtherReading:
 
 import { FlowFigure } from "./flow-figure";
 import { PhotoFigure } from "./photo-figure";
+import echoShow from "./echo-show.jpg";
 import widget from "./widget.png";
 
 export { EchoShowArt as Illustration } from "./echo-show-art";
@@ -75,17 +76,18 @@ I'll go through how it works first, then what it was like building it with Opus 
 
 The widget sits on the Echo Show's home screen and shows the next collection, with a picture of each bin. The day before, it turns yellow, and it stays that way until the end of collection day.
 
-I can also just ask. "Alexa, open bin day" reads out the next collection and shows it full screen. "Alexa, ask bin day when the red bin goes out" answers for that one bin.
-
 <PhotoFigure
 	image={widget}
 	alt="The widget in three different weeks. A pale card reads Monday 4 January, in 4 days. A yellow card reads Tomorrow, Monday 11 January, put out tonight. Another yellow card reads Today, Monday 18 January, collection day. Each card shows three bins."
 	caption="Figure 1. The widget in three different weeks. It turns yellow the day before a collection."
 />
 
+I can also just ask. "Alexa, open bin day" reads out the next collection and shows it full screen. "Alexa, ask bin day when the red bin goes out" answers for that one bin.
+
 <PhotoFigure
-	alt="Photo to add: binday running on my Echo Show 8"
-	caption="Figure 2. binday on my Echo Show 8."
+	image={echoShow}
+	alt="An Echo Show 8 on a desk with binday filling its screen. It reads Monday, 4 January, in 5 days, above a green bin, a red bin and a black bin."
+	caption="Figure 2. binday on my Echo Show 8, showing the next collection full screen."
 />
 
 It's a private skill that runs on my own Amazon and AWS accounts. It isn't in the Alexa store, and the [code is on GitHub](https://github.com/AdamAkhlaq/binday).
